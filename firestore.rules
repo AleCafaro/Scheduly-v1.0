@@ -1,0 +1,166 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {userId} (matches request.auth.uid)
+// Fields:
+//   - uid: string (required) - Firebase Auth UID
+//   - email: string (required) - User email
+//   - name: string (required) - Display name
+//   - avatar: string (optional) - Avatar URL or emoji
+//   - bio: string (optional) - User bio
+//   - preferences: list (optional) - Array of strings
+//   - placesVisited: number (optional) - Counter
+//   - countriesVisited: number (optional) - Counter
+//   - followers: number (optional) - Counter
+//   - following: number (optional) - Counter
+//   - createdAt: timestamp (required) - Creation time
+//
+// Collection: posts
+// Document ID: {postId} (auto-generated)
+// Fields:
+//   - userId: string (required) - Author UID
+//   - user: map (required) - { name: string, avatar: string, uid: string }
+//   - place: string (required) - Place name
+//   - city: string (required) - City name
+//   - image: string (required) - Photo URL
+//   - rating: number (required) - 1-5
+//   - note: string (optional) - Review text
+//   - tags: list (optional) - Array of strings
+//   - likes: number (required) - Counter
+//   - commentsCount: number (required) - Counter
+//   - createdAt: timestamp (required) - Creation time
+//
+// Collection: users/{userId}/trips
+// Document ID: {tripId} (auto-generated)
+// Fields:
+//   - ownerId: string (required) - Owner UID
+//   - city: map (required) - City details
+//   - days: number (required) - Trip duration
+//   - totalBudget: number (required) - Budget
+//   - totalCost: number (required) - Estimated cost
+//   - itinerary: list (required) - Day plans
+//   - chatMessages: list (required) - History
+//   - createdAt: timestamp (required) - Creation time
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isRecent(time) {
+      return time > request.time - duration.value(5, 'm') && time < request.time + duration.value(5, 'm');
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+         (request.auth.token.email == "alecafaro53@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.uid == request.auth.uid &&
+             data.email is string && isValidEmail(data.email) &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             (!('avatar' in data) || data.avatar is string) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() < 500));
+    }
+
+    function isValidPost(data) {
+      return data.userId == request.auth.uid &&
+             data.user.uid == request.auth.uid &&
+             data.place is string && data.place.size() > 0 &&
+             data.city is string && data.city.size() > 0 &&
+             isValidUrl(data.image) &&
+             data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+             data.likes is number && data.likes >= 0 &&
+             data.commentsCount is number && data.commentsCount >= 0;
+    }
+
+    function isValidTrip(data) {
+      return data.uid == request.auth.uid &&
+             data.days is number && data.days > 0 && data.days < 100 &&
+             data.totalCost is number &&
+             data.itinerary is list && data.itinerary.size() < 50 &&
+             (!('chatMessages' in data) || (data.chatMessages is list && data.chatMessages.size() < 100));
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      // Users can only read their own profile if it contains PII (email)
+      // If we want public profiles, we'd need a separate users_public collection
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data) && isRecent(request.resource.data.createdAt);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data) && 
+                    request.resource.data.createdAt == resource.data.createdAt &&
+                    request.resource.data.email == resource.data.email;
+    }
+
+    match /posts/{postId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidPost(request.resource.data) && isRecent(request.resource.data.createdAt);
+      // Only owner can update their post content
+      allow update: if isAuthenticated() && (
+        (request.auth.uid == resource.data.userId && isValidPost(request.resource.data) && request.resource.data.createdAt == resource.data.createdAt) ||
+        // Allow anyone to toggle like (atomic increment/decrement)
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes']) && 
+         math.abs(request.resource.data.likes - resource.data.likes) == 1)
+      );
+      allow delete: if isAuthenticated() && (request.auth.uid == resource.data.userId || isAdmin());
+    }
+
+    match /trips/{tripId} {
+      allow read: if isAuthenticated() && (resource == null || resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && isValidTrip(request.resource.data) && isRecent(request.resource.data.createdAt);
+      allow update: if isAuthenticated() && (resource.data.uid == request.auth.uid || isAdmin()) && 
+                    isValidTrip(request.resource.data) && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAuthenticated() && (resource.data.uid == request.auth.uid || isAdmin());
+    }
+
+    match /users/{userId}/trips/{tripId} {
+      allow read, write: if isOwner(userId);
+      // Validation for trips
+      allow create: if isOwner(userId) && isValidTrip(request.resource.data) && isRecent(request.resource.data.createdAt);
+      allow update: if isOwner(userId) && isValidTrip(request.resource.data) && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    // Default deny
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}

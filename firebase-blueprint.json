@@ -1,0 +1,79 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Stores user information and preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "format": "email" },
+        "name": { "type": "string" },
+        "avatar": { "type": "string" },
+        "bio": { "type": "string" },
+        "preferences": { "type": "array", "items": { "type": "string" } },
+        "placesVisited": { "type": "number" },
+        "countriesVisited": { "type": "number" },
+        "followers": { "type": "number" },
+        "following": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name"]
+    },
+    "Post": {
+      "title": "Social Post",
+      "description": "A travel review or photo shared by a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "user": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" },
+            "avatar": { "type": "string" },
+            "uid": { "type": "string" }
+          }
+        },
+        "place": { "type": "string" },
+        "city": { "type": "string" },
+        "image": { "type": "string", "format": "uri" },
+        "rating": { "type": "number" },
+        "note": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "likes": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "place", "city", "image", "rating"]
+    },
+    "Trip": {
+      "title": "Travel Trip",
+      "description": "A planned itinerary for a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "city": { "type": "object" },
+        "days": { "type": "number" },
+        "totalBudget": { "type": "number" },
+        "totalCost": { "type": "number" },
+        "itinerary": { "type": "array" },
+        "chatMessages": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "city", "days"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profile documents"
+    },
+    "/posts/{postId}": {
+      "schema": "Post",
+      "description": "Public social posts"
+    },
+    "/users/{userId}/trips/{tripId}": {
+      "schema": "Trip",
+      "description": "User's private saved trips"
+    }
+  }
+}

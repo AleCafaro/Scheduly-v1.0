@@ -1,0 +1,5 @@
+{
+  "name": "Scheduly",
+  "description": "An AI-powered travel planner and social network for travelers with iOS-inspired design.",
+  "requestFramePermissions": ["geolocation"]
+}
